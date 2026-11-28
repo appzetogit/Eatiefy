@@ -64,7 +64,7 @@ import {
   hasFoodVariants,
 } from "@food/utils/foodVariants"
 import { RestaurantDetailSkeleton } from "@food/components/ui/loading-skeletons"
-import { isVegMenuItem } from "@food/utils/vegMode"
+import { isVegMenuItem, normalizeVegModeOption } from "@food/utils/vegMode"
 import { getUserRestaurantDistance } from "@food/utils/geo"
 import dishFallbackImage from "@food/assets/dish_fallback.webp"
 import OptimizedImage from "@food/components/OptimizedImage"
@@ -134,6 +134,10 @@ function RestaurantDetailsContent() {
   const targetDishId = useMemo(() => String(searchParams.get('dish') || '').trim(), [searchParams])
   const { addToCart, updateQuantity, removeFromCart, getCartItem, cart, itemCount } = useCart()
   const { vegMode, vegModeOption, addDishFavorite, removeDishFavorite, isDishFavorite, getDishFavorites, getFavorites, addFavorite, removeFavorite, isFavorite, orderType, getDefaultAddress } = useProfile()
+  // Veg mode with "Non-veg restaurants only" lists pure non-veg restaurants, so
+  // hiding non-veg dishes here would leave their menus empty. Only restrict the
+  // menu to veg dishes when veg mode actually means veg.
+  const vegOnlyMenu = vegMode === true && normalizeVegModeOption(vegModeOption) !== "non-veg"
   const seededRestaurant = routerLocation.state?.restaurantData || null
   const seededMongoId = useMemo(() => {
     const candidates = [
@@ -151,11 +155,11 @@ function RestaurantDetailsContent() {
 
   // Veg mode ON: never keep a Non-veg chip selected
   useEffect(() => {
-    if (!vegMode) return
+    if (!vegOnlyMenu) return
     setFilters((prev) =>
       prev.vegNonVeg === "non-veg" ? { ...prev, vegNonVeg: null } : prev,
     )
-  }, [vegMode])
+  }, [vegOnlyMenu])
   const { location: userLocation } = useLocation() // Mode-aware: current GPS or saved address
   // Match header/cart: useLocation already applies deliveryAddressMode.
   const distanceOrigin = useMemo(() => {
@@ -1645,7 +1649,7 @@ function RestaurantDetailsContent() {
         const countVisibleItems = (items) =>
           toRenderableArray(items).filter((item) => {
             if (item?.isAvailable === false) return false
-            if (vegMode) {
+            if (vegOnlyMenu) {
               if (!isVegMenuItem(item)) return false
             }
             return true
@@ -1667,7 +1671,7 @@ function RestaurantDetailsContent() {
         }
       })
       .filter(Boolean)
-  }, [restaurant?.menuSections, vegMode, vegModeOption])
+  }, [restaurant?.menuSections, vegOnlyMenu])
 
   // Count active filters
   const getActiveFilterCount = () => {
@@ -2027,7 +2031,7 @@ function RestaurantDetailsContent() {
 
       // VegMode filter - when vegMode is ON, show only Veg items
       // When vegMode is false/null/undefined, show all items (Veg and Non-Veg)
-      if (vegMode === true) {
+      if (vegOnlyMenu) {
         if (!isVegMenuItem(item)) return false
       }
 
@@ -2035,7 +2039,7 @@ function RestaurantDetailsContent() {
       if (filters.vegNonVeg === "veg") {
         if (!isVegMenuItem(item)) return false
       }
-      if (!vegMode && filters.vegNonVeg === "non-veg") {
+      if (!vegOnlyMenu && filters.vegNonVeg === "non-veg") {
         if (isVegMenuItem(item)) return false
       }
 
@@ -2182,7 +2186,7 @@ function RestaurantDetailsContent() {
   const hasActiveMenuFilters = Boolean(
     showOnlyUnder250 ||
     searchQuery.trim() ||
-    vegMode === true ||
+    vegOnlyMenu ||
     filters.sortBy ||
     filters.vegNonVeg ||
     filters.highlyReordered ||
@@ -2824,7 +2828,7 @@ function RestaurantDetailsContent() {
                       <X className="h-3 w-3 text-gray-600 dark:text-gray-400" />
                     )}
                   </Button>
-                  {!vegMode && (
+                  {!vegOnlyMenu && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -2912,7 +2916,7 @@ function RestaurantDetailsContent() {
                 (Array.isArray(s?.items) && s.items.length > 0) ||
                 (Array.isArray(s?.subsections) && s.subsections.some(sub => Array.isArray(sub?.items) && sub.items.length > 0))
               );
-              const showNoVegMessage = vegMode && rawHasAnyDish;
+              const showNoVegMessage = vegOnlyMenu && rawHasAnyDish;
 
               return (
                 <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
@@ -3746,7 +3750,7 @@ function RestaurantDetailsContent() {
                           <div className="h-4 w-4 rounded-full bg-green-600 dark:bg-green-500" />
                           <span className="font-medium">Veg</span>
                         </button>
-                        {!vegMode && (
+                        {!vegOnlyMenu && (
                         <button
                           onClick={() =>
                             setFilters((prev) => ({
