@@ -2265,18 +2265,18 @@ export default function Home() {
             ? list.map((cat, idx) => {
               const nameLower = (cat?.name || "").toLowerCase();
               let customImage = "";
-              if (nameLower.includes("thali") || nameLower.includes("main course")) customImage = "/images/categories/thali.png";
-              else if (nameLower.includes("beverage") || nameLower.includes("drink")) customImage = "/images/categories/beverages.png";
-              else if (nameLower.includes("sweet") || nameLower.includes("cake")) customImage = "/images/categories/sweet.png";
-              else if (nameLower.includes("momo")) customImage = "/images/categories/momos.png";
+              if (nameLower.includes("thali") || nameLower.includes("main course")) customImage = thaliImg;
+              else if (nameLower.includes("beverage") || nameLower.includes("drink")) customImage = "https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500&auto=format&fit=crop&q=85";
+              else if (nameLower.includes("sweet") || nameLower.includes("cake")) customImage = cakeImg;
+              else if (nameLower.includes("momo")) customImage = momosImg;
 
               return {
                 id: String(cat?.id || cat?._id || cat?.slug || idx),
                 name: cat?.name || "",
                 slug: cat?.slug || String(cat?.name || "").toLowerCase().replace(/\s+/g, "-"),
                 image:
-                  customImage ||
                   normalizeImageUrl(cat?.image || cat?.imageUrl) ||
+                  customImage ||
                   foodImages[idx % foodImages.length] ||
                   foodImages[0],
                 type: cat?.type || "",
