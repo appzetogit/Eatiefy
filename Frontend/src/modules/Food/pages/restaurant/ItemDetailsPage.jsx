@@ -449,6 +449,7 @@ export default function ItemDetailsPage() {
             id: cat._id || cat.id,
             name: cat.name,
             foodTypeScope: cat.foodTypeScope || "Both",
+            approvalStatus: cat.approvalStatus || "approved",
           }))
         setCategories(formattedCategories)
         return formattedCategories
@@ -493,7 +494,10 @@ export default function ItemDetailsPage() {
   }, [isCategoryPopupOpen])
 
   const filteredCategories = useMemo(() => {
-    let list = categories
+    // Only approved categories can be picked; an item keeps the one it is already in.
+    let list = categories.filter(
+      (cat) => cat.approvalStatus === "approved" || String(cat.id) === String(itemData?.categoryId || ""),
+    )
     if (restaurantFoodType === "Veg") {
       list = list.filter((cat) => cat.foodTypeScope !== "Non-Veg")
     } else if (restaurantFoodType === "Non-Veg") {
@@ -502,7 +506,7 @@ export default function ItemDetailsPage() {
     if (!debouncedCategorySearch) return list
     const query = debouncedCategorySearch.toLowerCase()
     return list.filter((cat) => String(cat.name || "").toLowerCase().includes(query))
-  }, [categories, debouncedCategorySearch, restaurantFoodType])
+  }, [categories, debouncedCategorySearch, restaurantFoodType, itemData?.categoryId])
 
   // Keep focused form fields visible above mobile keyboard
   useEffect(() => {

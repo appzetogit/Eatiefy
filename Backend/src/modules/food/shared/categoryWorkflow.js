@@ -118,17 +118,10 @@ export const backfillLegacyCategoryWorkflow = async (categories = []) => {
             next.createdByRestaurantId = category.restaurantId;
         }
 
-        if (hasRestaurantOwner && (currentApprovalStatus === 'pending' || category?.isApproved === false)) {
-            next.approvalStatus = 'approved';
-            next.isApproved = true;
-            next.approvedAt = category?.approvedAt || category?.updatedAt || category?.createdAt || new Date();
-        } else if (!CATEGORY_APPROVAL_STATUSES.includes(currentApprovalStatus)) {
-            let approvalStatus = 'approved';
-            if (hasRestaurantOwner) {
-                approvalStatus = 'approved';
-            } else if (category?.isApproved === false) {
-                approvalStatus = 'pending';
-            }
+        // Only fill in a missing status. A pending or rejected category must stay
+        // that way until an admin acts on it.
+        if (!CATEGORY_APPROVAL_STATUSES.includes(currentApprovalStatus)) {
+            const approvalStatus = category?.isApproved === false ? 'pending' : 'approved';
 
             next.approvalStatus = approvalStatus;
             next.isApproved = approvalStatus === 'approved';

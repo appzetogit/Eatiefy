@@ -275,11 +275,12 @@ export default function MenuCategoriesPage() {
       }
 
       if (editingCategory) {
-        await restaurantAPI.updateCategory(editingCategory._id || editingCategory.id, payload)
-        toast.success("Category updated successfully")
+        const response = await restaurantAPI.updateCategory(editingCategory._id || editingCategory.id, payload)
+        const isPending = response?.data?.data?.category?.approvalStatus === "pending"
+        toast.success(isPending ? "Category sent for admin approval" : "Category updated successfully")
       } else {
         await restaurantAPI.createCategory(payload)
-        toast.success("Category created successfully")
+        toast.success("Category sent for admin approval")
       }
 
       resetModal()

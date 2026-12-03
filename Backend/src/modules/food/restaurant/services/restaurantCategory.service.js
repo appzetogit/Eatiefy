@@ -19,6 +19,24 @@ const APPROVED_CATEGORY_FILTER = [
     { approvalStatus: { $exists: false }, isApproved: { $ne: false } }
 ];
 
+const notifyAdminsOfCategoryRequest = async (category) => {
+    try {
+        const { notifyAdminsSafely } = await import('../../../../core/notifications/firebase.service.js');
+        void notifyAdminsSafely({
+            title: 'New Category Approval Request',
+            body: `Restaurant has submitted the category "${category.name}" for approval.`,
+            data: {
+                type: 'approval_request',
+                subType: 'category',
+                id: String(category._id)
+            }
+        });
+    } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error('Failed to notify admins of category approval request:', e);
+    }
+};
+
 const getRestaurantContext = async (restaurantId) => {
     if (!restaurantId || !mongoose.Types.ObjectId.isValid(String(restaurantId))) {
         throw new ValidationError('Invalid restaurant id');
@@ -129,8 +147,8 @@ export async function listRestaurantCategories(restaurantId, query = {}) {
         .limit(limit)
         .select(
             compact
-                ? 'name image type foodTypeScope approvalStatus rejectionReason zoneId restaurantId createdByRestaurantId isActive sortOrder requestedAt approvedAt rejectedAt globalizedAt'
-                : 'name image type foodTypeScope approvalStatus rejectionReason zoneId restaurantId createdByRestaurantId isActive sortOrder requestedAt approvedAt rejectedAt globalizedAt createdAt updatedAt'
+                ? 'name image type foodTypeScope approvalStatus isApproved rejectionReason zoneId restaurantId createdByRestaurantId isActive sortOrder requestedAt approvedAt rejectedAt globalizedAt'
+                : 'name image type foodTypeScope approvalStatus isApproved rejectionReason zoneId restaurantId createdByRestaurantId isActive sortOrder requestedAt approvedAt rejectedAt globalizedAt createdAt updatedAt'
         );
 
     const [list, total] = await Promise.all([
@@ -221,7 +239,7 @@ export async function listPublicCategories(query = {}) {
 
     const list = await FoodCategory.find(filter)
         .sort({ sortOrder: 1, createdAt: -1 })
-        .select('name image type foodTypeScope zoneId sortOrder createdAt updatedAt')
+        .select('name image type foodTypeScope approvalStatus isApproved requestedAt approvedAt zoneId sortOrder createdAt updatedAt')
         .lean();
 
     // Deduplicate categories by name in memory
@@ -320,16 +338,16 @@ export async function createRestaurantCategory(restaurantId, body = {}) {
         sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0,
         restaurantId: context.restaurantId,
         createdByRestaurantId: context.restaurantId,
-        approvalStatus: 'approved',
-        isApproved: true,
+        approvalStatus: 'pending',
+        isApproved: false,
         rejectionReason: '',
         requestedAt: new Date(),
-        approvedAt: new Date(),
         zoneId: context.zoneId && mongoose.Types.ObjectId.isValid(context.zoneId)
             ? new mongoose.Types.ObjectId(context.zoneId)
             : undefined
     });
     await doc.save();
+    await notifyAdminsOfCategoryRequest(doc);
 
     return doc.toObject();
 }
@@ -386,14 +404,23 @@ export async function updateRestaurantCategory(restaurantId, id, body = {}) {
     }
 
     doc.createdByRestaurantId = doc.createdByRestaurantId || context.restaurantId;
-    // Private restaurant categories do not require approval
-    doc.approvalStatus = 'approved';
-    doc.isApproved = true;
-    doc.approvedAt = doc.approvedAt || new Date();
+    // Changed content needs a fresh review, and saving a rejected category
+    // resubmits it. Visibility and sort order changes keep the current status.
+    const needsApproval = ['name', 'image', 'type', 'foodTypeScope'].some((field) => doc.isModified(field))
+        || doc.approvalStatus === 'rejected';
+    if (needsApproval) {
+        doc.approvalStatus = 'pending';
+        doc.isApproved = false;
+        doc.rejectionReason = '';
+        doc.requestedAt = new Date();
+        doc.approvedAt = undefined;
+        doc.rejectedAt = undefined;
+    }
 
     const activeChanged = doc.isModified('isActive');
     await doc.save();
     if (activeChanged) invalidateInactiveCategoryCache();
+    if (needsApproval) await notifyAdminsOfCategoryRequest(doc);
     return doc.toObject();
 }
 

@@ -119,7 +119,9 @@ const getRestaurantContext = async (restaurantId) => {
 
 const getAccessibleCategoryFilter = (context) => ({
     $or: [
-        { restaurantId: context.restaurantId, $or: APPROVED_CATEGORY_FILTER },
+        // Own categories are matched in any status so the approval check below
+        // can say why one is unusable.
+        { restaurantId: context.restaurantId },
         {
             $and: [
                 { $or: GLOBAL_CATEGORY_FILTER },
@@ -129,7 +131,7 @@ const getAccessibleCategoryFilter = (context) => ({
     ]
 });
 
-const resolveCategoryForRestaurant = async (context, body = {}) => {
+const resolveCategoryForRestaurant = async (context, body = {}, { currentCategoryId } = {}) => {
     const categoryIdRaw = toStr(body.categoryId);
     const categoryNameRaw = toStr(body.categoryName);
     const foodType = normalizeFoodType(body.foodType);
@@ -162,6 +164,7 @@ const resolveCategoryForRestaurant = async (context, body = {}) => {
         const exact = `^${String(categoryNameRaw).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
         const matches = await FoodCategory.find({
             ...baseFilter,
+            $and: [{ $or: APPROVED_CATEGORY_FILTER }],
             name: { $regex: exact, $options: 'i' }
         })
             .sort({ createdAt: -1 })
@@ -179,11 +182,15 @@ const resolveCategoryForRestaurant = async (context, body = {}) => {
 
     await backfillLegacyCategoryWorkflow([category]);
 
-    const isOwnPrivateCategory = Boolean(
-        category?.restaurantId && String(category.restaurantId) === String(context.restaurantId)
-    );
-    if (!isOwnPrivateCategory && String(category.approvalStatus || '') !== 'approved') {
-        throw new ValidationError('This category is awaiting admin approval');
+    // A dish already in this category can still be edited while the category is
+    // back under review; nothing new can be moved into it.
+    const isCurrentCategory = Boolean(currentCategoryId) && String(category._id) === String(currentCategoryId);
+    if (!isCurrentCategory && String(category.approvalStatus || '') !== 'approved') {
+        throw new ValidationError(
+            category.approvalStatus === 'rejected'
+                ? 'This category was rejected by admin'
+                : 'This category is awaiting admin approval'
+        );
     }
     if (context.foodType === 'Veg' && String(category.foodTypeScope || '') === 'Non-Veg') {
         throw new ValidationError('Veg restaurants can only use veg categories');
@@ -377,7 +384,7 @@ export async function updateRestaurantFood(restaurantId, foodId, body = {}) {
             categoryId: body.categoryId !== undefined ? body.categoryId : existing.categoryId,
             categoryName: body.categoryName !== undefined ? body.categoryName : existing.categoryName,
             foodType: targetFoodType
-        });
+        }, { currentCategoryId: existing.categoryId });
         update.categoryId = categoryObjectId;
         update.categoryName = categoryName || '';
     }
