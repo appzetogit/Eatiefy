@@ -92,9 +92,11 @@ export const searchUnified = async (query = {}, options = {}) => {
     const zoneCondition = await buildZoneCondition(zoneId);
     if (zoneCondition) baseConditions.push(zoneCondition);
 
-    // Restaurants with no orderable dish must never be visible to users.
+    // Restaurants with no orderable dish are still name-searchable (shown as
+    // "coming soon") but must never appear in plain zone/category browsing.
     const restaurantIdsWithDishes = await getRestaurantIdsWithDishes();
-    baseConditions.push({ _id: { $in: restaurantIdsWithDishes } });
+    const dishRestaurantIdSet = new Set(restaurantIdsWithDishes.map((id) => id.toString()));
+    const dishFilterCondition = { _id: { $in: restaurantIdsWithDishes } };
 
     if (foodType) {
         const ft = String(foodType).trim().toLowerCase();
@@ -126,6 +128,7 @@ export const searchUnified = async (query = {}, options = {}) => {
     }
 
     let restaurantFilter = mergeAndConditions(...baseConditions);
+    let restaurantFilterWithDishes = mergeAndConditions(restaurantFilter, dishFilterCondition);
 
     console.log(`[Search-Service] Querying with term: "${term}", categoryId: "${categoryId}", zoneId: "${zoneId}", orderType: "${effectiveOrderType}"`);
     console.log(`[Search-Service] Final Restaurant Filter:`, JSON.stringify(restaurantFilter));
@@ -180,10 +183,9 @@ export const searchUnified = async (query = {}, options = {}) => {
 
         const catRestaurantIds = [...categoryDishesByRestaurant.keys()];
         if (catRestaurantIds.length > 0) {
-            restaurantFilter = mergeAndConditions(
-                restaurantFilter,
-                { _id: { $in: catRestaurantIds.map(id => new mongoose.Types.ObjectId(id)) } }
-            );
+            const catIdsCondition = { _id: { $in: catRestaurantIds.map(id => new mongoose.Types.ObjectId(id)) } };
+            restaurantFilter = mergeAndConditions(restaurantFilter, catIdsCondition);
+            restaurantFilterWithDishes = mergeAndConditions(restaurantFilterWithDishes, catIdsCondition);
         } else {
             // No food items in this category -> No restaurants
             return {
@@ -193,10 +195,13 @@ export const searchUnified = async (query = {}, options = {}) => {
         }
     }
 
-    const scopedRestaurants = await FoodRestaurant.find(restaurantFilter).select('_id').lean();
+    const scopedRestaurants = await FoodRestaurant.find(restaurantFilterWithDishes).select('_id').lean();
     const allowedRestaurantIds = scopedRestaurants.map((r) => r._id);
 
-    if (allowedRestaurantIds.length === 0) {
+    // A category browse or a plain (text-less) listing has nothing to show once
+    // the dish-having restaurants are exhausted. A name/cuisine search, though,
+    // should still be able to surface a dish-less restaurant as "coming soon".
+    if (allowedRestaurantIds.length === 0 && (!regex || categoryId)) {
         return {
             success: true,
             data: {
@@ -211,7 +216,8 @@ export const searchUnified = async (query = {}, options = {}) => {
 
     // 3. Search Matching
     if (regex) {
-        // A. Search by Restaurant Name / Cuisine
+        // A. Search by Restaurant Name / Cuisine (includes dish-less restaurants,
+        // surfaced to the client as "coming soon" rather than hidden entirely).
         const nameSearchFilter = mergeAndConditions(restaurantFilter, {
             $or: [
                 { restaurantName: { $regex: regex } },
@@ -224,8 +230,10 @@ export const searchUnified = async (query = {}, options = {}) => {
             .lean();
 
         matchedRestaurants.forEach(r => {
-            restaurantIds.add(r._id.toString());
-            restaurantDetailsMap.set(r._id.toString(), { ...r, matchType: 'restaurant' });
+            const rid = r._id.toString();
+            const hasDishes = dishRestaurantIdSet.has(rid);
+            restaurantIds.add(rid);
+            restaurantDetailsMap.set(rid, { ...r, matchType: 'restaurant', comingSoon: !hasDishes, hasDishes });
         });
 
         // B. Search by Food Item Name / Description / Variants (zone + service scoped)
@@ -302,8 +310,9 @@ export const searchUnified = async (query = {}, options = {}) => {
             });
         }
     } else {
-        // No search text -> List all restaurants matching filters (category/zone)
-        const allMatching = await FoodRestaurant.find(restaurantFilter)
+        // No search text -> List all restaurants matching filters (category/zone).
+        // Dish-less restaurants stay excluded here; they only surface via name search.
+        const allMatching = await FoodRestaurant.find(restaurantFilterWithDishes)
             .sort({ rating: -1, createdAt: -1 })
             .limit(limit * 2)
             .lean();

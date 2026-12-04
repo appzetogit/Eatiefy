@@ -465,7 +465,11 @@ export default function ProfessionalSearch() {
                               <span className="text-white text-sm font-black">{r.rating || "4.0"}</span>
                            </div>
                         </div>
-                        {r.offer && (
+                        {r.comingSoon ? (
+                           <div className="absolute top-5 left-0 bg-amber-500 text-white text-[10px] font-black px-4 py-2 rounded-r-2xl shadow-xl flex items-center gap-1.5 tracking-tighter uppercase whitespace-nowrap">
+                              Coming Soon
+                           </div>
+                        ) : r.offer && (
                            <div className="absolute top-5 left-0 bg-[#1F6B45] text-white text-[10px] font-black px-4 py-2 rounded-r-2xl shadow-xl flex items-center gap-1.5 tracking-tighter uppercase whitespace-nowrap">
                               <BadgePercent className="w-3.5 h-3.5" />
                               {r.offer}
@@ -484,9 +488,15 @@ export default function ProfessionalSearch() {
                                {r.location?.area || "Nearby"}
                             </div>
                          </div>
+                         {r.comingSoon ? (
+                           <div className="text-[10px] font-black text-white bg-amber-500 px-3 py-1.5 rounded-full uppercase tracking-widest shadow-lg">
+                              Coming Soon
+                           </div>
+                         ) : (
                          <div className="text-[10px] font-black text-white bg-gradient-to-r from-[#1F6B45] to-[#6BAF8C] px-3 py-1.5 rounded-full uppercase tracking-widest shadow-lg shadow-[#1F6B45]/20">
                             View Menu
                          </div>
+                         )}
                       </div>
                     </Link>
                   ))}
