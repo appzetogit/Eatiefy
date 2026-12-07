@@ -718,7 +718,7 @@ const RestaurantCard = React.memo(({
       }}>
       <div className="h-full group">
         <Card
-          className={`overflow-hidden gap-0 border-0 dark:border-gray-800 bg-white dark:bg-[#242424] border-background transition-all duration-500 py-0 rounded-[28px] flex flex-col h-full w-full relative shadow-sm hover:shadow-xl ${isOutOfService || !availability.isOpen
+          className={`overflow-hidden gap-0 border-0 dark:border-gray-800 bg-white dark:bg-[#242424] border-background transition-all duration-500 py-0 rounded-[28px] flex flex-col h-full w-full relative shadow-sm hover:shadow-xl ${isOutOfService || restaurant.comingSoon || !availability.isOpen
               ? "grayscale opacity-75"
               : ""
             }`}>
@@ -806,18 +806,21 @@ const RestaurantCard = React.memo(({
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 mt-2">
                       <span
-                        className={`inline-flex rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-widest shadow-sm ${availability.isOpen ? "" : "bg-gray-400 text-white"}`}
-                        style={availability.isOpen ? {
+                        className={`inline-flex rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-widest shadow-sm ${availability.isOpen && !restaurant.comingSoon ? "" : "bg-gray-400 text-white"}`}
+                        style={availability.isOpen && !restaurant.comingSoon ? {
                           backgroundColor: "var(--module-theme-color, #E2AD4B)",
                           color: "#ffffff",
                           boxShadow: "0 4px 10px rgba(var(--module-theme-rgb, 226,173,75), 0.25)",
                         } : undefined}
                       >
-                        {availability.isOpen
-                          ? "Open now"
-                          : "Offline"}
+                        {restaurant.comingSoon
+                          ? "Coming Soon"
+                          : availability.isOpen
+                            ? "Open now"
+                            : "Offline"}
                       </span>
-                      {availability.isOpen &&
+                      {!restaurant.comingSoon &&
+                        availability.isOpen &&
                         availability.closingCountdownLabel && (
                           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-100 text-[10px] font-medium uppercase tracking-wide">
                             <Timer
@@ -2499,6 +2502,8 @@ export default function Home() {
           return;
         }
         params.zoneId = zoneId;
+        // Restaurants without a menu yet are listed last, as "Coming Soon".
+        params.includeComingSoon = "true";
 
         debugLog("Fetching restaurants with params:", params);
         const response = await restaurantAPI.getRestaurants(params);
@@ -2534,11 +2539,6 @@ export default function Home() {
 
           // Transform API data to match expected format
           const transformedRestaurants = restaurantsArray
-            .filter((restaurant) => {
-              if (restaurant.hasDishes === false || restaurant.totalMenuItems === 0) return false;
-              const name = (restaurant.restaurantName || restaurant.name || "").toLowerCase()
-              return true
-            })
             .map((restaurant, index) => {
               // Use restaurant data if available, otherwise use defaults
               const deliveryTime =
@@ -2645,6 +2645,7 @@ export default function Home() {
                   : (Array.isArray(restaurant.recommendedItems) ? restaurant.recommendedItems : []),
                 recommendedItems: Array.isArray(restaurant.recommendedItems) ? restaurant.recommendedItems : [],
                 hasDishes: restaurant.hasDishes !== undefined ? restaurant.hasDishes : true,
+                comingSoon: restaurant.comingSoon === true,
               };
             },
             );
@@ -2906,7 +2907,7 @@ export default function Home() {
   );
 
   /**
-   * Open restaurants first, closed ones after — the final word on ordering.
+   * Open restaurants first, then closed, then "coming soon" — the final word on ordering.
    *
    * A stable partition rather than a comparator, so whatever order the list
    * already had (backend nearest-first relevance, or the active sortBy applied
@@ -2917,14 +2918,17 @@ export default function Home() {
     if (!Array.isArray(list) || list.length === 0) return list;
     const open = [];
     const closed = [];
+    const comingSoon = [];
     for (const restaurant of list) {
-      if (getRestaurantAvailabilityStatus(restaurant, now).isOpen) {
+      if (restaurant.comingSoon) {
+        comingSoon.push(restaurant);
+      } else if (getRestaurantAvailabilityStatus(restaurant, now).isOpen) {
         open.push(restaurant);
       } else {
         closed.push(restaurant);
       }
     }
-    return closed.length === 0 ? list : [...open, ...closed];
+    return [...open, ...closed, ...comingSoon];
   }, []);
 
   // Filter restaurants and foods based on active filters
@@ -3253,7 +3257,8 @@ export default function Home() {
     // Dynamic fallback: if no picks exist from settings for this location,
     // dynamically recommend the highest-rated approved restaurants in this location!
     if (list.length === 0 && currentZoneRestaurants.length > 0) {
-      list = [...currentZoneRestaurants]
+      list = currentZoneRestaurants
+        .filter((r) => !r.comingSoon)
         .sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0))
         .slice(0, 10);
     }
@@ -4315,7 +4320,7 @@ export default function Home() {
                 <div className="px-4 mb-3 lg:mb-4">
                   <div className="flex flex-col gap-0.5 lg:gap-1">
                     <h2 className="text-xs sm:text-sm lg:text-base font-semibold text-gray-400 tracking-widest uppercase">
-                      {filteredRestaurants.length} Restaurants Delivering to You
+                      {filteredRestaurants.filter((r) => !r.comingSoon).length} Restaurants Delivering to You
                     </h2>
                     <span className="text-base sm:text-lg lg:text-2xl text-gray-500 font-normal">
                       Featured
