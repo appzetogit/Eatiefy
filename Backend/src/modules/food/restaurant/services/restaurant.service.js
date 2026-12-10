@@ -1320,9 +1320,20 @@ export const updateRestaurantProfile = async (restaurantId, body = {}) => {
                 pincode: toStr(loc.pincode),
                 landmark: toStr(loc.landmark)
             };
-        } else {
-            // Drop location Point representation if coordinates are missing to prevent MongoDB 2dsphere indexing errors
-            update.location = null;
+        } else if (currentRestaurant.location?.coordinates?.length === 2) {
+            // An address edit without coordinates must not wipe the saved map pin.
+            update.location = {
+                ...currentRestaurant.location,
+                formattedAddress,
+                address: formattedAddress,
+                addressLine1: toStr(loc.addressLine1),
+                addressLine2: toStr(loc.addressLine2),
+                area: toStr(loc.area),
+                city: toStr(loc.city),
+                state: toStr(loc.state),
+                pincode: toStr(loc.pincode),
+                landmark: toStr(loc.landmark)
+            };
         }
     }
 
@@ -1952,6 +1963,21 @@ export const listApprovedRestaurants = async (query = {}) => {
                 }
             }
         });
+        // $geoNear silently drops restaurants saved without map coordinates, so
+        // add them back at the end of the list. A radius filter still excludes
+        // them, since their distance is unknown.
+        if (radiusKm === null) {
+            pipeline.push({
+                $unionWith: {
+                    coll: FoodRestaurant.collection.name,
+                    pipeline: [
+                        { $match: { $and: [filter, { 'location.coordinates.0': { $exists: false } }] } },
+                        // Without this they would sort ahead of every nearby restaurant.
+                        { $addFields: { distanceMeters: Number.MAX_SAFE_INTEGER } }
+                    ]
+                }
+            });
+        }
     } else {
         pipeline.push({ $match: filter });
     }
