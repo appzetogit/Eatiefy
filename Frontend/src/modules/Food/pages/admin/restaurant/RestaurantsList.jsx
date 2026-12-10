@@ -698,7 +698,7 @@ export default function RestaurantsList() {
     const longitude = (hasValidNumbers && !looksUnset) ? lngNum : ""
 
     return {
-      zoneId: restaurant?.zoneId || restaurant?.location?.zoneId || "",
+      zoneId: restaurant?.zoneId?._id || restaurant?.zoneId || restaurant?.location?.zoneId || "",
       latitude: latitude || "",
       longitude: longitude || "",
       formattedAddress: loc.formattedAddress || loc.address || "",
@@ -1045,7 +1045,7 @@ export default function RestaurantsList() {
     setDetailsForm(buildDetailsFormFromRestaurant(source))
     setProfileImageFile(null)
     setProfileImagePreview(getPrimaryRestaurantImage(source))
-    setIsEditingLocation(true)
+    setIsEditingLocation(false)
     setIsEditingDetails(true)
   }
 
@@ -2108,9 +2108,23 @@ export default function RestaurantsList() {
                             <Settings className="w-3.5 h-3.5" />
                             Editable Below
                           </span>
+                        ) : canEdit && detailsApprovalStatus !== "rejected" ? (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingLocation(true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            {hasFlatAddress ? "Edit Location" : "Add Location"}
+                          </button>
                         ) : null}
                       </div>
                       <div className="space-y-3">
+                        {!isEditingLocation && !hasFlatAddress && (
+                          <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                            No location saved for this restaurant.
+                          </p>
+                        )}
                         {!isEditingLocation && hasFlatAddress && (
                           <div className="flex items-start gap-3">
                             <MapPin className="w-5 h-5 text-slate-400 mt-0.5" />
@@ -2743,7 +2757,10 @@ export default function RestaurantsList() {
                   )}
 
                   {isEditingLocation && (
-                    <div className="pt-6 border-t border-slate-200">
+                    <div
+                      ref={(node) => node?.scrollIntoView({ block: "nearest" })}
+                      className="pt-6 border-t border-slate-200"
+                    >
                       <h4 className="text-lg font-semibold text-slate-900 mb-4">Location Editor</h4>
                       <div className="space-y-3 border border-indigo-100 bg-indigo-50/40 rounded-xl p-4">
                         <p className="text-xs text-indigo-700 font-semibold">
