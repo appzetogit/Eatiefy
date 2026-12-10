@@ -608,6 +608,14 @@ export const registerRestaurant = async (payload, files, draftImageRefs = {}, { 
                 ? {}
                 : { onboardingPayment: { status: onboardingFeeDue ? 'pending' : 'not_required' } }),
             submittedForApprovalAt: onboardingFeeDue ? undefined : new Date(),
+            // Flat copies keep the typed address even when there are no coordinates.
+            addressLine1: addressLine1 || '',
+            addressLine2: addressLine2 || '',
+            area: area || '',
+            city: city || '',
+            state: state || '',
+            pincode: pincode || '',
+            landmark: landmark || '',
             // Store unified location object (geo + address).
             location: latNum !== null && lngNum !== null ? {
                 type: 'Point',
