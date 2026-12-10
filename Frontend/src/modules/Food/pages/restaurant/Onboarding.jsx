@@ -1388,8 +1388,8 @@ export default function RestaurantOnboarding() {
               state: loc.state || apiData.state || "",
               pincode: loc.pincode || apiData.pincode || "",
               landmark: loc.landmark || "",
-              latitude: loc.latitude || "",
-              longitude: loc.longitude || "",
+              latitude: loc.latitude || loc.coordinates?.[1] || "",
+              longitude: loc.longitude || loc.coordinates?.[0] || "",
             }
           }))
 
@@ -1713,6 +1713,9 @@ export default function RestaurantOnboarding() {
       errors.push("Service zone is required")
     } else if (zones.length > 0 && !isSelectedZoneValid) {
       errors.push("The selected service zone does not cover your restaurant location")
+    }
+    if (!hasSelectedLocation) {
+      errors.push("Search for your address and select a suggestion so we can pin your location on the map")
     }
     if (!step1.location?.area?.trim()) {
       errors.push("Area/Sector/Locality is required")

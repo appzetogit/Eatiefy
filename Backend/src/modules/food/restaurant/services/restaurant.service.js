@@ -608,6 +608,14 @@ export const registerRestaurant = async (payload, files, draftImageRefs = {}, { 
                 ? {}
                 : { onboardingPayment: { status: onboardingFeeDue ? 'pending' : 'not_required' } }),
             submittedForApprovalAt: onboardingFeeDue ? undefined : new Date(),
+            // Flat copies keep the typed address even when there are no coordinates.
+            addressLine1: addressLine1 || '',
+            addressLine2: addressLine2 || '',
+            area: area || '',
+            city: city || '',
+            state: state || '',
+            pincode: pincode || '',
+            landmark: landmark || '',
             // Store unified location object (geo + address).
             location: latNum !== null && lngNum !== null ? {
                 type: 'Point',
@@ -1868,10 +1876,14 @@ export const listApprovedRestaurants = async (query = {}) => {
         };
     }
 
-    // Restaurants with no orderable dish must never be visible to users.
+    // Restaurants with no orderable dish are hidden unless the caller opts in to
+    // show them as "coming soon" (the home list does).
     // Applied in the query (not post-filtered) so total/pagination stay correct.
     const restaurantIdsWithDishes = await getRestaurantIdsWithDishes();
-    filter._id = { $in: restaurantIdsWithDishes };
+    const includeComingSoon = query.includeComingSoon === 'true';
+    if (!includeComingSoon) {
+        filter._id = { $in: restaurantIdsWithDishes };
+    }
 
     const radiusKm = toFiniteNumber(query.radiusKm) ?? toFiniteNumber(query.maxDistance);
     const sortBy = parseSortBy(query.sortBy);
@@ -1999,6 +2011,18 @@ export const listApprovedRestaurants = async (query = {}) => {
         return { $sort: { distanceMeters: 1, createdAt: -1 } };
     })();
 
+    // "Coming soon" restaurants sort after every orderable one, ahead of any other
+    // ordering, so they never push an orderable restaurant off a page.
+    let comingSoonSort = {};
+    if (includeComingSoon) {
+        pipeline.push({
+            $addFields: {
+                __comingSoon: { $cond: [{ $in: ['$_id', restaurantIdsWithDishes] }, 0, 1] }
+            }
+        });
+        comingSoonSort = { __comingSoon: 1 };
+    }
+
     if (topObjectIds.length > 0) {
         // Compute a promotion order: curated restaurants get their saved index
         // (0-based), everything else gets a large number so it sorts after them.
@@ -2014,9 +2038,9 @@ export const listApprovedRestaurants = async (query = {}) => {
                 },
             },
         });
-        pipeline.push({ $sort: { __topOrder: 1, ...sortStage.$sort } });
+        pipeline.push({ $sort: { ...comingSoonSort, __topOrder: 1, ...sortStage.$sort } });
     } else {
-        pipeline.push(sortStage);
+        pipeline.push({ $sort: { ...comingSoonSort, ...sortStage.$sort } });
     }
 
     // Final Facet for Pagination
@@ -2106,6 +2130,7 @@ export const listApprovedRestaurants = async (query = {}) => {
             recommendedDishes: recommendedMap[String(r._id)] || [],
             totalMenuItems: menuCountMap[String(r._id)] || 0,
             hasDishes: (menuCountMap[String(r._id)] || 0) > 0,
+            comingSoon: !(menuCountMap[String(r._id)] > 0),
             image: r.coverImages?.[0] || r.profileImage || (r.menuImages?.length > 0 ? r.menuImages[0] : null) || null,
             images: Array.isArray(r.coverImages) && r.coverImages.length > 0
                 ? r.coverImages
