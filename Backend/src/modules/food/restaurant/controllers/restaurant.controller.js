@@ -23,7 +23,7 @@ import {
 } from '../../dining/services/dining.service.js';
 import { validateRestaurantRegisterDto } from '../validators/restaurant.validator.js';
 import { sendResponse } from '../../../../utils/response.js';
-import { verifyRegistrationToken } from '../../../../core/auth/onboardingToken.js';
+import { verifyOnboardingToken, verifyRegistrationToken } from '../../../../core/auth/onboardingToken.js';
 
 /**
  * Phone proven by OTP login (the X-Registration-Token it issued), or null.
@@ -35,6 +35,20 @@ const readVerifiedRegistrationPhone = (req) => {
     if (!token) return null;
     try {
         return verifyRegistrationToken(token).phoneLast10 || null;
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Restaurant the X-Onboarding-Token was issued for, or null. A partner who went
+ * back from the payment step may hold only this one.
+ */
+const readOnboardingRestaurantId = (req) => {
+    const token = String(req.headers['x-onboarding-token'] || '').trim();
+    if (!token) return null;
+    try {
+        return String(verifyOnboardingToken(token).restaurantId);
     } catch {
         return null;
     }
@@ -54,6 +68,7 @@ export const registerRestaurantController = async (req, res, next) => {
         };
         const restaurant = await registerRestaurant(validated, req.files, draftImageRefs, {
             verifiedPhoneLast10: readVerifiedRegistrationPhone(req),
+            onboardingRestaurantId: readOnboardingRestaurantId(req),
         });
         const message = restaurant?.onboarding?.paymentRequired
             ? 'Restaurant details saved. Complete the onboarding payment to submit for approval.'

@@ -1870,17 +1870,19 @@ export const restaurantAPI = {
    * Register a restaurant (multipart FormData).
    * Backend: POST /v1/food/restaurant/register (path relative to baseURL /api/v1)
    */
-  register: (formData, { registrationToken } = {}) => {
+  register: (formData, { registrationToken, onboardingToken } = {}) => {
     if (!formData || !(formData instanceof FormData)) {
       return Promise.reject(new Error("FormData is required"));
     }
     // The OTP registration token lets a rejected restaurant re-apply over its
-    // earlier registration; a brand-new one registers without it.
-    return apiClient.post(
-      "/food/restaurant/register",
-      formData,
-      registrationToken ? { headers: { "X-Registration-Token": registrationToken } } : undefined,
-    );
+    // earlier registration; a brand-new one registers without it. The onboarding
+    // token does the same for a registration that is saved but not paid for yet.
+    return apiClient.post("/food/restaurant/register", formData, {
+      headers: {
+        ...(registrationToken ? { "X-Registration-Token": registrationToken } : {}),
+        ...(onboardingToken ? { "X-Onboarding-Token": onboardingToken } : {}),
+      },
+    });
   },
   /**
    * Onboarding draft uploads (before the restaurant exists). Authorised by the

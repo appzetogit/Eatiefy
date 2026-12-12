@@ -677,11 +677,14 @@ export const verifyRestaurantOtpAndLogin = async (phone, otp, fcmToken, platform
       };
     }
 
-    const { signOnboardingToken } = await import("./onboardingToken.js");
+    const { signOnboardingToken, signRegistrationToken } = await import("./onboardingToken.js");
     return {
       onboardingPaymentPending: true,
       restaurantId: String(restaurant._id),
       onboardingToken: signOnboardingToken(restaurant._id),
+      // Going back from the payment step and submitting the form again updates this
+      // same record, which /register allows only with proof of this OTP login.
+      registrationToken: signRegistrationToken(phone),
       message: "Please complete your onboarding payment to submit your restaurant for approval.",
     };
   }

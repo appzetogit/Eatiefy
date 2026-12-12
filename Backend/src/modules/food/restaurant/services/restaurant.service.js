@@ -401,6 +401,7 @@ const isTruthyFlag = (value) =>
  * record instead of colliding with it, but only for the owner of the phone: the
  * request must carry the registration token OTP login issued for that number,
  * because /register itself is open and would otherwise let anyone overwrite it.
+ * An unpaid registration also accepts the onboarding token issued for that record.
  */
 const REAPPLY_STATUSES = new Set(['rejected', 'payment_pending']);
 
@@ -412,6 +413,9 @@ const EXISTING_REGISTRATION_MESSAGES = {
     payment_pending: 'This restaurant is already saved and its onboarding payment is pending. Log in with this phone number to complete the payment.',
     deleted: 'This phone number belongs to a deleted restaurant account. Log in with this number to restore it or start fresh.',
 };
+
+/** Lets the app send the partner to login instead of leaving them on the form. */
+const ONBOARDING_PAYMENT_PENDING_CODE = 'ONBOARDING_PAYMENT_PENDING';
 
 const describeExistingRegistration = (status) =>
     EXISTING_REGISTRATION_MESSAGES[status] || EXISTING_REGISTRATION_MESSAGES.approved;
@@ -431,7 +435,7 @@ const describeDuplicateRegistration = (err) => {
     return 'These restaurant details are already registered. Please check them or contact support.';
 };
 
-export const registerRestaurant = async (payload, files, draftImageRefs = {}, { verifiedPhoneLast10 = null } = {}) => {
+export const registerRestaurant = async (payload, files, draftImageRefs = {}, { verifiedPhoneLast10 = null, onboardingRestaurantId = null } = {}) => {
     const {
         restaurantName,
         ownerName,
@@ -496,8 +500,14 @@ export const registerRestaurant = async (payload, files, draftImageRefs = {}, { 
     if (existingRegistration) {
         const existingStatus = existingRegistration.status || 'pending';
         const isPhoneOwner = Boolean(verifiedPhoneLast10) && verifiedPhoneLast10 === ownerPhoneLast10;
-        if (!REAPPLY_STATUSES.has(existingStatus) || !isPhoneOwner) {
-            throw new ValidationError(describeExistingRegistration(existingStatus));
+        const isPaymentPending = existingStatus === 'payment_pending';
+        const holdsOnboardingToken =
+            isPaymentPending && String(existingRegistration._id) === onboardingRestaurantId;
+        if (!REAPPLY_STATUSES.has(existingStatus) || !(isPhoneOwner || holdsOnboardingToken)) {
+            throw new ValidationError(
+                describeExistingRegistration(existingStatus),
+                isPaymentPending ? ONBOARDING_PAYMENT_PENDING_CODE : undefined
+            );
         }
         reapplyTarget = existingRegistration;
     }

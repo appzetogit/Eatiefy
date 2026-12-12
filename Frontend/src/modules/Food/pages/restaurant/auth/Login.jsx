@@ -317,6 +317,9 @@ export default function RestaurantLogin() {
         sessionStorage.removeItem(getBlockKey(phoneVal))
         sessionStorage.removeItem(getResendKey(phoneVal))
         setRestaurantPendingPhone(phoneVal)
+        // Opening this page cleared the earlier token; without a fresh one, going back
+        // from the payment step and submitting the form again is refused.
+        if (data.registrationToken) setRestaurantRegistrationToken(data.registrationToken)
         try {
           localStorage.setItem("restaurant_onboardingToken", data.onboardingToken || "")
           localStorage.setItem("restaurant_onboardingRestaurantId", data.restaurantId || "")
