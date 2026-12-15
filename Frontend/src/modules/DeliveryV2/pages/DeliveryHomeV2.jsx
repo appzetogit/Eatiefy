@@ -385,7 +385,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
   const lastLocationSentAt = useRef(0);
   const lastCoordRef = useRef(null);
   const rollingSpeedRef = useRef([]);
-  const lastAutoArrivalRef = useRef({ PICKING_UP: false, PICKED_UP: false });
+  const lastAutoArrivalRef = useRef({ PICKING_UP: false });
 
   const [zoom, setZoom] = useState(13.5);
 
@@ -545,21 +545,18 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
       rollingSpeedRef.current = [...rollingSpeedRef.current.slice(-4), speed];
     }
 
-    // Geo-fencing auto-arrival (within 100m) - disabled in DEV so UI steps can be tested manually
-    if (!import.meta.env.DEV && distanceToTarget && distanceToTarget <= 100 && !lastAutoArrivalRef.current[tripStatus]) {
-      if (tripStatus === 'PICKING_UP') {
-        lastAutoArrivalRef.current[tripStatus] = true;
-        reachPickup().catch(() => { lastAutoArrivalRef.current[tripStatus] = false; });
-      } else if (tripStatus === 'PICKED_UP') {
-        lastAutoArrivalRef.current[tripStatus] = true;
-        reachDrop().catch(() => { lastAutoArrivalRef.current[tripStatus] = false; });
-      }
+    // Geo-fencing auto-arrival at the restaurant (within 100m) - disabled in DEV so
+    // UI steps can be tested manually. Arrival at the customer is never automatic:
+    // the rider slides "Arrive" once they have actually found them.
+    if (!import.meta.env.DEV && tripStatus === 'PICKING_UP' && distanceToTarget && distanceToTarget <= 100 && !lastAutoArrivalRef.current.PICKING_UP) {
+      lastAutoArrivalRef.current.PICKING_UP = true;
+      reachPickup().catch(() => { lastAutoArrivalRef.current.PICKING_UP = false; });
     }
 
-    if (distanceToTarget > 200) {
-      lastAutoArrivalRef.current[tripStatus] = false;
+    if (tripStatus === 'PICKING_UP' && distanceToTarget > 200) {
+      lastAutoArrivalRef.current.PICKING_UP = false;
     }
-  }, [riderLocation, distanceToTarget, tripStatus, reachPickup, reachDrop]);
+  }, [riderLocation, distanceToTarget, tripStatus, reachPickup]);
 
   useEffect(() => {
     if (!claimedOrderId) return;
@@ -713,6 +710,74 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
       setIsModalMinimized(true);
     }
   };
+
+  // Customer contact details, needed both on the way to the drop and after arriving.
+  const customerName =
+    activeOrder?.customerName ||
+    activeOrder?.userId?.name ||
+    activeOrder?.user?.name ||
+    activeOrder?.deliveryAddress?.fullName ||
+    activeOrder?.deliveryAddress?.name ||
+    'Customer';
+  const customerAddress =
+    activeOrder?.customerAddress || formatOrderAddress(activeOrder?.deliveryAddress);
+
+  const handleCallCustomer = () => {
+    const raw =
+      activeOrder?.customerPhone ||
+      activeOrder?.userPhone ||
+      activeOrder?.userId?.phone ||
+      activeOrder?.user?.phone ||
+      activeOrder?.deliveryAddress?.phone ||
+      '';
+    const num = String(raw).replace(/\D/g, '');
+    if (!num) {
+      toast.error('Customer number not available');
+      return;
+    }
+    window.location.href = `tel:${num}`;
+  };
+
+  const handleNavigateToCustomer = () => {
+    const loc = activeOrder?.customerLocation;
+    const lat = parseFloat(loc?.lat ?? loc?.latitude);
+    const lng = parseFloat(loc?.lng ?? loc?.longitude);
+    let destination;
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      destination = `${lat},${lng}`;
+    } else if (customerAddress) {
+      destination = encodeURIComponent(customerAddress);
+    } else {
+      toast.error('Customer location not available');
+      return;
+    }
+    window.open(
+      `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const customerContactButtons = (
+    <div className="flex gap-2 shrink-0">
+      <button
+        type="button"
+        onClick={handleCallCustomer}
+        className="w-10 h-10 rounded-full bg-green-50 flex items-center justify-center text-green-600 border border-green-100 active:scale-95 transition-all"
+        aria-label="Call customer"
+      >
+        <Phone className="w-5 h-5" />
+      </button>
+      <button
+        type="button"
+        onClick={handleNavigateToCustomer}
+        className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-white shadow-lg active:scale-95 transition-all"
+        aria-label="Navigate to customer"
+      >
+        <Navigation className="w-5 h-5" />
+      </button>
+    </div>
+  );
 
   return (
     <div className="relative h-screen w-full bg-white text-gray-900 overflow-hidden flex flex-col">
@@ -1010,23 +1075,13 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
                             </div>
                             <div className="min-w-0 flex-1">
                                <h3 className="text-gray-950 text-xl sm:text-2xl font-bold leading-tight break-words">
-                                 {activeOrder?.customerName ||
-                                   activeOrder?.userId?.name ||
-                                   activeOrder?.user?.name ||
-                                   activeOrder?.deliveryAddress?.fullName ||
-                                   activeOrder?.deliveryAddress?.name ||
-                                   'Customer'}
+                                 {customerName}
                                </h3>
-                               {(() => {
-                                 const addr =
-                                   activeOrder?.customerAddress ||
-                                   formatOrderAddress(activeOrder?.deliveryAddress);
-                                 return addr ? (
-                                   <p className="text-gray-500 text-xs font-medium mt-1.5 leading-snug break-words">
-                                     {addr}
-                                   </p>
-                                 ) : null;
-                               })()}
+                               {customerAddress ? (
+                                 <p className="text-gray-500 text-xs font-medium mt-1.5 leading-snug break-words">
+                                   {customerAddress}
+                                 </p>
+                               ) : null}
                                <p className={`text-[10px] font-bold uppercase tracking-[0.2em] mt-1.5 ${isWithinRange ? 'text-green-600' : 'text-orange-500'}`}>
                                  {isWithinRange
                                    ? 'Ready - Swipe to Arrive √'
@@ -1036,51 +1091,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
                                </p>
                             </div>
                           </div>
-                          <div className="flex gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const raw =
-                                  activeOrder?.customerPhone ||
-                                  activeOrder?.userPhone ||
-                                  activeOrder?.userId?.phone ||
-                                  activeOrder?.user?.phone ||
-                                  activeOrder?.deliveryAddress?.phone ||
-                                  '';
-                                const num = String(raw).replace(/\D/g, '');
-                                if (!num) {
-                                  toast.error('Customer number not available');
-                                  return;
-                                }
-                                window.location.href = `tel:${num}`;
-                              }}
-                              className="w-10 h-10 rounded-full bg-green-50 flex items-center justify-center text-green-600 border border-green-100 active:scale-95 transition-all"
-                              aria-label="Call customer"
-                            >
-                              <Phone className="w-5 h-5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const loc = activeOrder?.customerLocation;
-                                const lat = parseFloat(loc?.lat ?? loc?.latitude);
-                                const lng = parseFloat(loc?.lng ?? loc?.longitude);
-                                if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-                                  toast.error('Customer location not available');
-                                  return;
-                                }
-                                window.open(
-                                  `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`,
-                                  '_blank',
-                                  'noopener,noreferrer'
-                                );
-                              }}
-                              className="w-10 h-10 rounded-full bg-gray-900 flex items-center justify-center text-white shadow-lg active:scale-95 transition-all"
-                              aria-label="Navigate to customer"
-                            >
-                              <Navigation className="w-5 h-5" />
-                            </button>
-                          </div>
+                          {customerContactButtons}
                         </div>
 
                         {/* Customer Instructions Panel */}
@@ -1098,6 +1109,17 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
                         <ActionSlider label="Slide to Arrive" successLabel="Arrived ✓" disabled={false} onConfirm={reachDrop} color="bg-blue-600" />
                       </div>
                     ) : (
+                      <div className="flex flex-col gap-3">
+                      <div className="bg-white rounded-2xl p-4 shadow-[0_-10px_40px_rgba(0,0,0,0.25)] border border-gray-100 flex items-start justify-between gap-3 text-left">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">Customer Drop</p>
+                          <h3 className="text-gray-950 text-base font-bold leading-tight break-words mt-0.5">{customerName}</h3>
+                          {customerAddress ? (
+                            <p className="text-gray-500 text-xs font-medium mt-1 leading-snug break-words">{customerAddress}</p>
+                          ) : null}
+                        </div>
+                        {customerContactButtons}
+                      </div>
                       <button 
                         onClick={() => setShowVerification(true)} 
                         className="w-full text-white rounded-2xl py-4 sm:py-5 px-4 font-bold text-xs sm:text-sm tracking-[0.14em] transform transition-all active:scale-95 flex items-center justify-center gap-2.5 sm:gap-3 border border-white/20"
@@ -1108,6 +1130,7 @@ export default function DeliveryHomeV2({ tab = 'feed' }) {
                       >
                         <CheckCircle2 className="w-6 h-6" /> VERIFY & COMPLETE
                       </button>
+                      </div>
                     )}
                   </div>
                 )}

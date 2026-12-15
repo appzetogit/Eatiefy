@@ -16,6 +16,57 @@ export const OFFER_TTL_MS = Math.min(
   MAX_OFFER_VALIDITY_MS,
 );
 
+/**
+ * Order statuses a delivery order may be dispatched in - and therefore the
+ * statuses it may be accepted in.
+ *
+ * One list, read both by the dispatcher that creates the offer and by the
+ * accept guard that has to honour it. They used to keep separate lists that
+ * disagreed about `confirmed`: the dispatcher rang riders for a confirmed
+ * order, and the accept guard then refused every one of them with "Order not
+ * ready for delivery assignment" - a card the rider could see and hear but
+ * never accept.
+ *
+ * `ready` is a legacy spelling that no longer exists in the order schema. It
+ * stays so this list remains a superset of what the dispatcher used to allow.
+ */
+export const DISPATCHABLE_ORDER_STATUSES = Object.freeze([
+  'confirmed',
+  'preparing',
+  'ready_for_pickup',
+  'ready',
+  'picked_up',
+]);
+
+/**
+ * Statuses an order with no rider yet may still be offered in.
+ *
+ * Narrower than DISPATCHABLE_ORDER_STATUSES: an order already picked up has a
+ * rider, so it can never be a new offer on anybody's feed.
+ */
+export const OFFERABLE_ORDER_STATUSES = Object.freeze([
+  'confirmed',
+  'preparing',
+  'ready_for_pickup',
+]);
+
+/**
+ * Statuses in which an accepted order is still a live trip for its rider.
+ *
+ * Read by the rider's active-trip list and by every concurrent-order count, so
+ * a trip is never on the rider's screen while being absent from the count that
+ * decides whether they may take another. `confirmed` belongs here because a
+ * rider can be offered - and can accept - an order the restaurant confirmed
+ * without moving it to `preparing`; leaving it out made such a trip invisible
+ * the moment it was accepted.
+ */
+export const ACTIVE_TRIP_ORDER_STATUSES = Object.freeze([
+  'confirmed',
+  'preparing',
+  'ready_for_pickup',
+  'picked_up',
+]);
+
 const toDate = (value) => {
   if (!value) return null;
   const d = value instanceof Date ? value : new Date(value);
