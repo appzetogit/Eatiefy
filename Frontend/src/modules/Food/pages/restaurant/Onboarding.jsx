@@ -2121,6 +2121,7 @@ export default function RestaurantOnboarding() {
 
         const registerResponse = await restaurantAPI.register(formData, {
           registrationToken: getRestaurantRegistrationToken(),
+          onboardingToken: localStorage.getItem(ONBOARDING_TOKEN_KEY),
         })
         const registered =
           registerResponse?.data?.data || registerResponse?.data || {}
@@ -2167,6 +2168,11 @@ export default function RestaurantOnboarding() {
         "Failed to save onboarding data"
       setError(msg)
       toast.error(msg)
+      // Already saved but unpaid, and this device holds no valid proof of ownership:
+      // submitting again can never work, while an OTP login resumes the payment.
+      if (err?.response?.data?.code === "ONBOARDING_PAYMENT_PENDING") {
+        navigate("/food/restaurant/login", { replace: true })
+      }
     } finally {
       setSaving(false)
     }

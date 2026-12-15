@@ -78,10 +78,17 @@ export const useOrderManager = () => {
           '',
       );
       const lower = msg.toLowerCase();
-      if (
-        error?.response?.status === 403 ||
-        lower.includes('already accepted')
-      ) {
+      /*
+       * Only a refusal that actually says the order is gone may be reported as
+       * "taken by another partner".
+       *
+       * Every 403 used to be shown that way, so a rider refused for their
+       * service zone, their distance, or an offer that was never addressed to
+       * them was told the order had been claimed - the one explanation that is
+       * never worth reporting, because it reads as "nothing to fix here". The
+       * server's own wording is shown for the rest.
+       */
+      if (lower.includes('already accepted') || lower.includes('no longer available')) {
         toast.error('This order was just taken by another delivery partner.', {
           id: 'user-facing-api-error',
           duration: 4000,

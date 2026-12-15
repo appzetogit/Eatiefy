@@ -30,6 +30,9 @@ import {
   isPointInZonePolygon,
 } from '../../utils/zoneGeo.js';
 import {
+  ACTIVE_TRIP_ORDER_STATUSES,
+  DISPATCHABLE_ORDER_STATUSES,
+  OFFERABLE_ORDER_STATUSES,
   MAX_OFFER_VALIDITY_MS,
   OFFER_TTL_MS,
   expireStaleOffers,
@@ -344,13 +347,9 @@ export async function tryAutoAssign(orderId, options = {}) {
   const attempt = options.attempt || 1;
   const lockTimeout = 55000; // 55 seconds lock interval
 
-  const dispatchableStatuses = new Set([
-    'confirmed',
-    'preparing',
-    'ready_for_pickup',
-    'ready',
-    'picked_up',
-  ]);
+  // Shared with the accept guard - see DISPATCHABLE_ORDER_STATUSES. Never
+  // offer an order in a status the rider would then be refused for.
+  const dispatchableStatuses = new Set(DISPATCHABLE_ORDER_STATUSES);
 
   const order = await FoodOrder.findOneAndUpdate(
     {
@@ -423,7 +422,10 @@ export async function tryAutoAssign(orderId, options = {}) {
           $match: {
             'dispatch.deliveryPartnerId': { $in: nearbyIds },
             'dispatch.status': 'accepted',
-            orderStatus: { $in: ['preparing', 'ready_for_pickup', 'picked_up'] },
+            // Same list the rider's own trip screen uses, so a trip can never
+            // be on their phone yet missing from the count that decides
+            // whether they get offered another one.
+            orderStatus: { $in: ACTIVE_TRIP_ORDER_STATUSES },
           },
         },
         { $group: { _id: '$dispatch.deliveryPartnerId', count: { $sum: 1 } } },
@@ -825,8 +827,9 @@ export async function resendDeliveryNotificationRestaurant(orderId, restaurantId
 
   if (!order) throw new NotFoundError('Order not found');
 
-  const activeStatuses = ['preparing', 'ready_for_pickup', 'ready'];
-  if (!activeStatuses.includes(order.orderStatus)) {
+  // A status the dispatcher can offer from is a status the restaurant may
+  // re-send from; `confirmed` was missing here while dispatch allowed it.
+  if (!OFFERABLE_ORDER_STATUSES.includes(order.orderStatus)) {
     throw new ValidationError(`Cannot resend notification for order in status: ${order.orderStatus}`);
   }
 

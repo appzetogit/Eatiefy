@@ -206,6 +206,7 @@ export default function RestaurantOTP() {
         sessionStorage.removeItem(getBlockKey())
         sessionStorage.removeItem(getResendKey())
         setRestaurantPendingPhone(phone)
+        if (data.registrationToken) setRestaurantRegistrationToken(data.registrationToken)
         try {
           localStorage.setItem("restaurant_onboardingToken", data.onboardingToken || "")
           localStorage.setItem("restaurant_onboardingRestaurantId", data.restaurantId || "")

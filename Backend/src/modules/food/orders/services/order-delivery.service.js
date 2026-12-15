@@ -38,9 +38,12 @@ import {
   toDeliveryFacingOrder,
   isStatusAdvance,
 } from './order.helpers.js';
-import { detectZoneIdForPoint, getActiveZoneById, isPointInZonePolygon } from '../../utils/zoneGeo.js';
+import { detectZoneIdForPoint } from '../../utils/zoneGeo.js';
 import {
+  ACTIVE_TRIP_ORDER_STATUSES,
+  DISPATCHABLE_ORDER_STATUSES,
   MAX_OFFER_VALIDITY_MS,
+  OFFERABLE_ORDER_STATUSES,
   expireStaleOffers,
   findLiveOfferForPartner,
   liveOfferElemMatch,
@@ -67,8 +70,6 @@ function isOtpMatch(expectedOtp, enteredOtp) {
 
   return false;
 }
-
-const ACTIVE_TRIP_ORDER_STATUSES = ['preparing', 'ready_for_pickup', 'picked_up'];
 
 /** How many orders a rider may carry at once: their zone's value, else the default. */
 export async function getMaxConcurrentOrders(deliveryPartnerId = null) {
@@ -453,16 +454,15 @@ export async function listOrdersAvailableDelivery(deliveryPartnerId, query) {
     },
   };
 
-  // Zone-scope new offers: partner must be inside the same service zone as the restaurant GPS.
-  const partnerZoneId = await detectZoneIdForPoint(partner?.lastLat, partner?.lastLng);
-  const partnerZoneDoc = partnerZoneId ? await getActiveZoneById(partnerZoneId) : null;
-
+  /*
+   * No zone re-derivation here either - see the note on acceptOrderDelivery.
+   * Resolving the rider's zone by scanning every active polygon and taking the
+   * first hit can name a zone other than the order's wherever two zones
+   * overlap, which silently dropped offers the dispatcher had already made and
+   * the rider could already see. The live offer below is the authorization.
+   */
   let unassignedOfferFilter = null;
-  if (
-    partnerCapacity.hasCapacity &&
-    orderCapacity.remaining > 0 &&
-    partnerZoneId
-  ) {
+  if (partnerCapacity.hasCapacity && orderCapacity.remaining > 0) {
     /*
      * Authorization is the OFFER, not the zone.
      *
@@ -480,8 +480,7 @@ export async function listOrdersAvailableDelivery(deliveryPartnerId, query) {
     unassignedOfferFilter = {
       orderType: 'delivery',
       'dispatch.status': 'unassigned',
-      orderStatus: { $in: ['preparing', 'ready_for_pickup'] },
-      zoneId: new mongoose.Types.ObjectId(partnerZoneId),
+      orderStatus: { $in: OFFERABLE_ORDER_STATUSES },
       'dispatch.offeredTo': {
         $elemMatch: liveOfferElemMatch(deliveryPartnerId, now),
       },
@@ -525,13 +524,6 @@ export async function listOrdersAvailableDelivery(deliveryPartnerId, query) {
     };
   });
 
-  const isRestaurantInPartnerZone = (order) => {
-    const coords = order?.restaurantId?.location?.coordinates;
-    if (!Array.isArray(coords) || coords.length < 2 || !partnerZoneDoc) return false;
-    const [rLng, rLat] = coords;
-    return isPointInZonePolygon(rLat, rLng, partnerZoneDoc.coordinates || []);
-  };
-
   const isWithinOfferDistance = (order) => {
     const coords = order?.restaurantId?.location?.coordinates;
     if (!Array.isArray(coords) || coords.length < 2) return false;
@@ -563,10 +555,7 @@ export async function listOrdersAvailableDelivery(deliveryPartnerId, query) {
       if (accountCreatedAt && offerExpiresAt(liveOffer) <= accountCreatedAt) return false;
 
       return (
-        partnerZoneId &&
-        isRestaurantInPartnerZone(order) &&
-        isWithinOfferDistance(order) &&
-        ['preparing', 'ready_for_pickup'].includes(orderStatus)
+        isWithinOfferDistance(order) && OFFERABLE_ORDER_STATUSES.includes(orderStatus)
       );
     })
     .map((order) => {
@@ -690,21 +679,44 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
   const partner = await FoodDeliveryPartner.findById(deliveryPartnerId)
     .select('lastLat lastLng lastLocationAt')
     .lean();
-  const partnerZoneId = await detectZoneIdForPoint(partner?.lastLat, partner?.lastLng);
   const restaurantCoords = existingOrder?.restaurantId?.location?.coordinates;
-  const restaurantZoneId =
-    Array.isArray(restaurantCoords) && restaurantCoords.length >= 2
-      ? await detectZoneIdForPoint(restaurantCoords[1], restaurantCoords[0])
-      : String(existingOrder?.zoneId || existingOrder?.restaurantId?.zoneId || '').trim() || null;
-  const orderZoneId = String(
-    restaurantZoneId || existingOrder?.zoneId || existingOrder?.restaurantId?.zoneId || '',
-  ).trim();
 
   const alreadyAcceptedByPartnerEarly =
     existingOrder?.dispatch?.status === 'accepted' &&
     String(existingOrder?.dispatch?.deliveryPartnerId || '') === String(deliveryPartnerId);
 
-  if (!alreadyAcceptedByPartnerEarly) {
+  /*
+   * The offer IS the eligibility decision - do not take it twice.
+   *
+   * The dispatcher already asked "is this rider inside THIS order's zone, and
+   * close enough?" before it rang them, and wrote the answer into
+   * `dispatch.offeredTo`. Re-deriving that answer here asked a different
+   * question: `detectZoneIdForPoint` scans every active zone and returns the
+   * FIRST polygon containing the rider, which is not necessarily the order's
+   * zone when two zones overlap (nothing stops an admin from drawing them that
+   * way). A rider standing well inside the order's zone could therefore be
+   * offered the job, hear it ring, and then be refused with "outside your
+   * service zone" on every single slide - with the app reporting it as "taken
+   * by another partner".
+   *
+   * So the zone and distance re-checks now run only when the rider holds no
+   * live offer - a manual assignment, or a retry after the offer window
+   * closed. Everything that can genuinely change between the offer and the
+   * slide (offer expiry, another rider claiming it, order cancelled, cash
+   * limit, concurrent-order capacity) is still enforced below.
+   */
+  const liveOffer = findLiveOfferForPartner(existingOrder, deliveryPartnerId, new Date());
+
+  if (!alreadyAcceptedByPartnerEarly && !liveOffer) {
+    const partnerZoneId = await detectZoneIdForPoint(partner?.lastLat, partner?.lastLng);
+    const restaurantZoneId =
+      Array.isArray(restaurantCoords) && restaurantCoords.length >= 2
+        ? await detectZoneIdForPoint(restaurantCoords[1], restaurantCoords[0])
+        : String(existingOrder?.zoneId || existingOrder?.restaurantId?.zoneId || '').trim() || null;
+    const orderZoneId = String(
+      restaurantZoneId || existingOrder?.zoneId || existingOrder?.restaurantId?.zoneId || '',
+    ).trim();
+
     if (!partnerZoneId || !orderZoneId || partnerZoneId !== orderZoneId) {
       throw new ForbiddenError('This order is outside your service zone');
     }
@@ -753,7 +765,9 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
   }
 
   const now = new Date();
-  const acceptedStatuses = ['preparing', 'ready_for_pickup', 'picked_up'];
+  // Same list the dispatcher offers from, so an order can never be ringing on a
+  // rider's phone in a status this guard would refuse.
+  const acceptedStatuses = DISPATCHABLE_ORDER_STATUSES;
   const cancellableStatuses = [
     'cancelled_by_user',
     'cancelled_by_restaurant',
