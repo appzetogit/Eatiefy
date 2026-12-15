@@ -504,6 +504,22 @@ export const registerRestaurant = async (payload, files, draftImageRefs = {}, { 
     // An onboarding fee paid in an earlier attempt is never charged again.
     const onboardingFeeAlreadyPaid = reapplyTarget?.onboardingPayment?.status === 'paid';
 
+    // A pinned location is mandatory: rider dispatch cannot find riders for a
+    // restaurant without coordinates, and the address is lost without them.
+    const pinLat = toFiniteNumber(latitude);
+    const pinLng = toFiniteNumber(longitude);
+    if (
+        pinLat === null ||
+        pinLng === null ||
+        Math.abs(pinLat) > 90 ||
+        Math.abs(pinLng) > 180 ||
+        (pinLat === 0 && pinLng === 0)
+    ) {
+        throw new ValidationError(
+            'Restaurant location is required. Search for your address and select a suggestion to pin it on the map.'
+        );
+    }
+
     // The chosen service zone must actually cover the chosen restaurant location.
     await assertZoneCoversLocation(zoneId, latitude, longitude);
 

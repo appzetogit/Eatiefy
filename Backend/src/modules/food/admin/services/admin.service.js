@@ -5352,9 +5352,23 @@ export async function approveRestaurant(id) {
 
     logger.info(`[ADMIN-APPROVE] approveRestaurant service called id=${id}`);
 
-    const existing = await FoodRestaurant.findById(id).select('status ownerEmail ownerPhone ownerPhoneDigits restaurantName profileImage pendingApprovalType').lean();
+    const existing = await FoodRestaurant.findById(id).select('status ownerEmail ownerPhone ownerPhoneDigits restaurantName profileImage pendingApprovalType location').lean();
     if (!existing) return null;
     const isChangesApproval = existing.pendingApprovalType === 'changes';
+
+    // Without coordinates, auto-dispatch skips the restaurant ("missing GPS") and
+    // its delivery orders never reach a rider.
+    const approvalCoords = existing.location?.coordinates;
+    const hasPinnedLocation =
+        Array.isArray(approvalCoords) &&
+        approvalCoords.length === 2 &&
+        approvalCoords.every((c) => Number.isFinite(Number(c)) && c !== null && c !== '') &&
+        !(Number(approvalCoords[0]) === 0 && Number(approvalCoords[1]) === 0);
+    if (!hasPinnedLocation) {
+        throw new ValidationError(
+            `Cannot approve "${existing.restaurantName || id}": the restaurant has no pinned map location. Set its location first, then approve.`
+        );
+    }
 
     const updated = await FoodRestaurant.findByIdAndUpdate(
         id,
